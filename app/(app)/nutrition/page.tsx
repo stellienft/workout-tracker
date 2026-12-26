@@ -10,6 +10,20 @@ import { PageHeader, PageShell } from "@/components/ui/page-header";
 import { NutritionDashboard } from "@/components/nutrition/nutrition-dashboard";
 import { StagePlans } from "@/components/nutrition/stage-plans";
 import { suggestTargets } from "@/lib/nutrition";
+import { zonedParts } from "@/lib/timezone";
+
+// Tabs the "add food" sheet can open on, for the ?add= deep link from the
+// dashboard quick-log card.
+const ADD_TABS = ["recipes", "photo", "scan", "custom", "link"] as const;
+type AddTab = (typeof ADD_TABS)[number];
+
+/** Best-guess meal slot for the current hour, so a quick-log lands sensibly. */
+function mealForHour(hour: number): string {
+  if (hour < 11) return "breakfast";
+  if (hour < 15) return "lunch";
+  if (hour < 21) return "dinner";
+  return "snack";
+}
 
 export const metadata = { title: "Nutrition" };
 
@@ -31,7 +45,7 @@ function localToday(timezone: string | null | undefined) {
 export default async function NutritionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string }>;
+  searchParams: Promise<{ date?: string; add?: string }>;
 }) {
   const { user } = await requireUser();
   const { plan } = await getUserPlan();
@@ -51,6 +65,22 @@ export default async function NutritionPage({
   const today = localToday(profile?.timezone as string | null | undefined);
   const date =
     sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : today;
+
+  // Deep link from the dashboard quick-log card (?add=photo) opens the add
+  // sheet straight on that tab, for today, pre-targeting a sensible meal slot.
+  const addTab =
+    sp.add && (ADD_TABS as readonly string[]).includes(sp.add)
+      ? (sp.add as AddTab)
+      : null;
+  const initialAdd =
+    addTab && date === today
+      ? {
+          meal: mealForHour(
+            zonedParts(new Date(), profile?.timezone || undefined).hour
+          ),
+          tab: addTab,
+        }
+      : null;
 
   const [
     { data: targetsRow },
@@ -153,6 +183,7 @@ export default async function NutritionPage({
         <NutritionDashboard
           date={date}
           today={today}
+          initialAdd={initialAdd}
           targets={targets}
           suggested={suggested}
           hasSavedTargets={Boolean(targetsRow)}

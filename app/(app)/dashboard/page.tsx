@@ -20,8 +20,11 @@ import { quoteForDate } from "@/lib/quotes";
 import { mythicGreetingForDate } from "@/lib/mythic-quotes";
 import { StatCard } from "@/components/ui/card";
 import { CoverImage } from "@/components/ui/cover-image";
+import { CaloriesTodayCard } from "@/components/dashboard/calories-card";
 import { formatDuration } from "@/lib/utils";
 import { todayInTz, DEFAULT_TZ } from "@/lib/timezone";
+import { getUserPlan } from "@/lib/entitlements";
+import { planAllows } from "@/lib/plan";
 
 export const metadata = { title: "Dashboard" };
 
@@ -147,6 +150,33 @@ export default async function DashboardPage() {
       ? splitDay.custom_splits[0]
       : splitDay.custom_splits
     : null;
+
+  // Calorie tracking snapshot — today's running total against the saved goal,
+  // shown as a quick-log card so daily tracking lives on the home screen.
+  const { plan } = await getUserPlan();
+  const showCalories = planAllows(plan, "nutrition");
+  let caloriesToday = { consumed: 0, protein: 0, goal: null as number | null, proteinGoal: null as number | null };
+  if (showCalories) {
+    const nutritionToday = todayInTz(stripTz, new Date());
+    const [{ data: calTargets }, { data: calEntries }] = await Promise.all([
+      supabase
+        .from("nutrition_targets")
+        .select("calories, protein_g")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+      supabase
+        .from("meal_entries")
+        .select("calories, protein_g")
+        .eq("user_id", user.id)
+        .eq("entry_date", nutritionToday),
+    ]);
+    caloriesToday = {
+      consumed: (calEntries ?? []).reduce((s, e) => s + Number(e.calories ?? 0), 0),
+      protein: (calEntries ?? []).reduce((s, e) => s + Number(e.protein_g ?? 0), 0),
+      goal: calTargets?.calories != null ? Number(calTargets.calories) : null,
+      proteinGoal: calTargets?.protein_g != null ? Number(calTargets.protein_g) : null,
+    };
+  }
 
   const firstName = (profile?.full_name || "Athlete").split(" ")[0];
   const quote = quoteForDate();
@@ -292,6 +322,16 @@ export default async function DashboardPage() {
           </Link>
         )}
       </div>
+
+      {/* Calories today — quick-log card (photo / add) with goal progress */}
+      {showCalories && (
+        <CaloriesTodayCard
+          consumed={caloriesToday.consumed}
+          goal={caloriesToday.goal}
+          protein={caloriesToday.protein}
+          proteinGoal={caloriesToday.proteinGoal}
+        />
+      )}
 
       {/* Your splits — show two, link out for the rest */}
       {splits.length > 0 && (
