@@ -16,6 +16,7 @@ import {
   ChefHat,
   Camera,
   Wand2,
+  Flame,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -1084,13 +1085,21 @@ function AddModal({
                         }}
                         className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-secondary)] text-left"
                       >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={r.image_url ?? ""}
-                          alt=""
-                          loading="lazy"
-                          className="h-24 w-full bg-[var(--surface-elevated)] object-cover"
-                        />
+                        <div className="relative">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={r.image_url ?? ""}
+                            alt=""
+                            loading="lazy"
+                            className="h-24 w-full bg-[var(--surface-elevated)] object-cover"
+                          />
+                          {r.calories > 0 && (
+                            <span className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
+                              <Flame className="h-2.5 w-2.5" />
+                              {r.calories}
+                            </span>
+                          )}
+                        </div>
                         <div className="p-2.5">
                           <p className="line-clamp-2 text-xs font-medium">{r.title}</p>
                           <p className="mt-1 flex items-center gap-1 text-[10px] capitalize text-[var(--text-muted)]">

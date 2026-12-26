@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, UtensilsCrossed } from "lucide-react";
+import { BookOpen, UtensilsCrossed, ShoppingCart } from "lucide-react";
 import { requireUser, getAuthContext } from "@/lib/auth";
 import { getUserPlan } from "@/lib/entitlements";
 import { planAllows } from "@/lib/plan";
@@ -175,6 +175,12 @@ export default async function NutritionPage({
               className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-sm text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
             >
               <BookOpen className="h-4 w-4" /> Recipes
+            </Link>
+            <Link
+              href="/nutrition/shopping"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-sm text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
+            >
+              <ShoppingCart className="h-4 w-4" /> Shopping list
             </Link>
           </div>
         }
