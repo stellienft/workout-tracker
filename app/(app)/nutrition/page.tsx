@@ -163,7 +163,7 @@ export default async function NutritionPage({
         title="Nutrition"
         subtitle="Track your macros and plan your meals."
         action={
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/meal-plans"
               className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-sm text-[var(--text-secondary)] hover:border-[var(--border-active)] hover:text-[var(--text-primary)]"
