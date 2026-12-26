@@ -21,6 +21,8 @@ import {
   type WellnessSummary,
 } from "@/components/progress/wellness-progress";
 import { getUserPlan } from "@/lib/entitlements";
+import { planAllows } from "@/lib/plan";
+import { CalorieAverageCard } from "@/components/progress/calorie-average-card";
 import { Download, Activity, ChevronRight } from "lucide-react";
 import Link from "next/link";
 
@@ -29,7 +31,7 @@ export const metadata = { title: "Progress" };
 export default async function ProgressPage() {
   const { user } = await requireUser();
   const supabase = await createClient();
-  const { isPro } = await getUserPlan();
+  const { plan } = await getUserPlan();
 
   const { data: prof } = await supabase
     .from("profiles")
@@ -227,6 +229,39 @@ export default async function ProgressPage() {
   const weekSummary = summarise(wellness.filter((w) => weekDates.has(w.logged_on)));
   const monthSummary = summarise(wellness.filter((w) => w.logged_on.startsWith(monthPrefix)));
 
+  // Weekly calorie average — mean daily intake across the days logged in the
+  // last 7, and how it sits against the saved calorie goal.
+  const showCalories = planAllows(plan, "nutrition");
+  let calorieWeek: { avg: number; daysLogged: number; goal: number | null } | null = null;
+  if (showCalories) {
+    const weekStart = localDate(new Date(Date.now() - 6 * 86_400_000));
+    const [{ data: calTargets }, { data: mealRows }] = await Promise.all([
+      supabase
+        .from("nutrition_targets")
+        .select("calories")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+      supabase
+        .from("meal_entries")
+        .select("entry_date, calories")
+        .eq("user_id", user.id)
+        .gte("entry_date", weekStart),
+    ]);
+    const byDay = new Map<string, number>();
+    for (const r of mealRows ?? []) {
+      const d = r.entry_date as string;
+      if (!weekDates.has(d)) continue;
+      byDay.set(d, (byDay.get(d) ?? 0) + Number(r.calories ?? 0));
+    }
+    const daysLogged = byDay.size;
+    const totalCals = [...byDay.values()].reduce((a, b) => a + b, 0);
+    calorieWeek = {
+      avg: daysLogged ? Math.round(totalCals / daysLogged) : 0,
+      daysLogged,
+      goal: calTargets?.calories != null ? Number(calTargets.calories) : null,
+    };
+  }
+
   return (
     <PageShell>
       <PageHeader
@@ -283,6 +318,17 @@ export default async function ProgressPage() {
           month={monthSummary}
         />
       </div>
+
+      {/* Weekly calorie average — mean daily intake vs goal over the last 7 days */}
+      {showCalories && calorieWeek && (
+        <div className="mt-6">
+          <CalorieAverageCard
+            avg={calorieWeek.avg}
+            daysLogged={calorieWeek.daysLogged}
+            goal={calorieWeek.goal}
+          />
+        </div>
+      )}
 
       {/* Body Composition — full experience lives on its own page */}
       <div className="mt-6">
