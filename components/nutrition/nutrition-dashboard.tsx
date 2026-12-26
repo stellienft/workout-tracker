@@ -35,8 +35,12 @@ import {
   previewRecipeFromUrl,
   importRecipeToMeal,
   analyzeMealPhoto,
+  searchMyFoods,
+  saveUserFood,
+  estimateFoodFromText,
   type ScannedProduct,
   type MealEstimate,
+  type MyFood,
 } from "@/lib/actions/nutrition";
 import type { ParsedRecipe } from "@/lib/recipe-import";
 import { BarcodeScanner } from "@/components/nutrition/barcode-scanner";
@@ -70,7 +74,7 @@ const MEAL_LABELS: Record<string, string> = {
   snack: "Snacks",
 };
 
-type AddTab = "recipes" | "link" | "photo" | "custom" | "scan";
+type AddTab = "find" | "recipes" | "link" | "photo" | "custom" | "scan";
 
 function shiftDate(date: string, days: number) {
   const d = new Date(date + "T00:00:00");
@@ -473,6 +477,20 @@ function AddModal({
   const [phC, setPhC] = useState("");
   const [phF, setPhF] = useState("");
 
+  // Find / describe: personal library search + AI text estimate
+  const [fdQuery, setFdQuery] = useState("");
+  const [fdBusy, setFdBusy] = useState(false);
+  const [fdAiBusy, setFdAiBusy] = useState(false);
+  const [fdFoods, setFdFoods] = useState<MyFood[]>([]);
+  const [fdSearched, setFdSearched] = useState(false);
+  const [fdEstimate, setFdEstimate] = useState<MealEstimate | null>(null);
+  const [fdTitle, setFdTitle] = useState("");
+  const [fdKcal, setFdKcal] = useState("");
+  const [fdP, setFdP] = useState("");
+  const [fdC, setFdC] = useState("");
+  const [fdF, setFdF] = useState("");
+  const [fdRemember, setFdRemember] = useState(true);
+
   // Downscale a chosen photo to keep the upload small (and cheap to analyse).
   async function fileToDataUrl(file: File): Promise<string> {
     const bitmap = await createImageBitmap(file);
@@ -536,6 +554,16 @@ function AddModal({
         fat_g: Number(phF) || 0,
       });
       if (res.ok) {
+        // Remember the (possibly corrected) photo result so it's a one-tap
+        // match next time — this is how the photo tracker "learns".
+        await saveUserFood({
+          name: phTitle.trim() || "Meal",
+          calories: Number(phKcal) || 0,
+          protein_g: Number(phP) || 0,
+          carbs_g: Number(phC) || 0,
+          fat_g: Number(phF) || 0,
+          source: "photo",
+        });
         toast("Added to " + meal, "success");
         onDone();
       } else {
@@ -618,6 +646,82 @@ function AddModal({
         toast(res.error ?? "Could not add", "error");
       }
     });
+  }
+
+  // --- Find / describe (personal library + AI text estimate) ---
+  async function runFind() {
+    setFdBusy(true);
+    setFdEstimate(null);
+    const res = await searchMyFoods(fdQuery.trim());
+    setFdBusy(false);
+    setFdSearched(true);
+    setFdFoods(res.ok ? res.foods : []);
+  }
+
+  // Load the member's most-used foods as soon as the Search tab opens.
+  useEffect(() => {
+    if (tab === "find" && !fdSearched) runFind();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  function logFood(
+    food: { title: string; calories: number; protein_g: number; carbs_g: number; fat_g: number },
+    remember: boolean,
+    source: "manual" | "ai" | "photo"
+  ) {
+    if (food.title.trim().length < 1) {
+      toast("Give the food a name", "error");
+      return;
+    }
+    startTransition(async () => {
+      const res = await addCustomFood({
+        date,
+        meal,
+        title: food.title.trim(),
+        calories: food.calories,
+        protein_g: food.protein_g,
+        carbs_g: food.carbs_g,
+        fat_g: food.fat_g,
+      });
+      if (!res.ok) {
+        toast(res.error ?? "Could not add", "error");
+        return;
+      }
+      if (remember) {
+        await saveUserFood({
+          name: food.title.trim(),
+          calories: food.calories,
+          protein_g: food.protein_g,
+          carbs_g: food.carbs_g,
+          fat_g: food.fat_g,
+          source,
+        });
+      }
+      toast("Added to " + meal, "success");
+      onDone();
+    });
+  }
+
+  async function estimateFind() {
+    const query = fdQuery.trim();
+    if (query.length < 2) {
+      toast("Type a food to estimate", "error");
+      return;
+    }
+    setFdAiBusy(true);
+    const res = await estimateFoodFromText(query);
+    setFdAiBusy(false);
+    if (!res.ok) {
+      toast(res.error ?? "Could not estimate", "error");
+      return;
+    }
+    const e = res.estimate;
+    setFdEstimate(e);
+    setFdTitle(e.title);
+    setFdKcal(String(e.calories));
+    setFdP(String(e.protein_g));
+    setFdC(String(e.carbs_g));
+    setFdF(String(e.fat_g));
   }
 
   const filtered = useMemo(() => {
@@ -752,7 +856,7 @@ function AddModal({
         ) : (
           <>
             <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-b border-[var(--border-subtle)] p-3">
-              {(["recipes", "photo", "link", "custom", "scan"] as const).map((tb) => (
+              {(["find", "recipes", "photo", "link", "custom", "scan"] as const).map((tb) => (
                 <button
                   key={tb}
                   onClick={() => setTab(tb)}
@@ -763,23 +867,184 @@ function AddModal({
                       : "text-[var(--text-secondary)]"
                   )}
                 >
+                  {tb === "find" && <Search className="h-4 w-4" />}
                   {tb === "scan" && <ScanLine className="h-4 w-4" />}
                   {tb === "link" && <Link2 className="h-4 w-4" />}
                   {tb === "photo" && <Camera className="h-4 w-4" />}
-                  {tb === "custom"
-                    ? "Quick add"
-                    : tb === "scan"
-                      ? "Scan"
-                      : tb === "link"
-                        ? "Link"
-                        : tb === "photo"
-                          ? "Photo"
-                          : "Recipes"}
+                  {tb === "find"
+                    ? "Search"
+                    : tb === "custom"
+                      ? "Quick add"
+                      : tb === "scan"
+                        ? "Scan"
+                        : tb === "link"
+                          ? "Link"
+                          : tb === "photo"
+                            ? "Photo"
+                            : "Recipes"}
                 </button>
               ))}
             </div>
 
-            {tab === "recipes" ? (
+            {tab === "find" ? (
+              <div className="flex flex-1 flex-col overflow-hidden">
+                <div className="space-y-2 border-b border-[var(--border-subtle)] p-3">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+                    <input
+                      value={fdQuery}
+                      onChange={(e) => setFdQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") runFind();
+                      }}
+                      placeholder="Search your foods, or type a food…"
+                      className="h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-secondary)] pl-9 pr-3 text-sm text-[var(--text-primary)] focus:border-[var(--border-active)] focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      onClick={runFind}
+                      disabled={fdBusy}
+                      variant="secondary"
+                      className="flex-1"
+                    >
+                      {fdBusy ? "Searching…" : "My foods"}
+                    </Button>
+                    <Button
+                      onClick={estimateFind}
+                      disabled={fdAiBusy || fdQuery.trim().length < 2}
+                      className="flex-1"
+                    >
+                      <Wand2 className="mr-1.5 h-4 w-4" />
+                      {fdAiBusy ? "Estimating…" : "AI estimate"}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="flex-1 space-y-3 overflow-y-auto p-3">
+                  {/* AI estimate — review & edit before adding */}
+                  {fdEstimate && (
+                    <div className="space-y-3 rounded-xl border border-[var(--border-active)] bg-[var(--accent-muted)] p-3">
+                      <div className="flex items-center justify-between">
+                        <p className="flex items-center gap-1.5 text-sm font-semibold text-[var(--accent-primary)]">
+                          <Wand2 className="h-4 w-4" /> AI estimate
+                        </p>
+                        <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                          {fdEstimate.confidence} confidence
+                        </span>
+                      </div>
+                      <input
+                        value={fdTitle}
+                        onChange={(e) => setFdTitle(e.target.value)}
+                        placeholder="Food name"
+                        className="h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-secondary)] px-3 text-sm text-[var(--text-primary)] focus:border-[var(--border-active)] focus:outline-none"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        {(
+                          [
+                            ["Calories", fdKcal, setFdKcal],
+                            ["Protein (g)", fdP, setFdP],
+                            ["Carbs (g)", fdC, setFdC],
+                            ["Fat (g)", fdF, setFdF],
+                          ] as const
+                        ).map(([label, val, setter]) => (
+                          <label
+                            key={label}
+                            className="flex flex-col gap-1 text-xs text-[var(--text-muted)]"
+                          >
+                            {label}
+                            <input
+                              type="number"
+                              value={val}
+                              onChange={(e) => setter(e.target.value)}
+                              className="h-11 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-secondary)] px-3 text-sm text-[var(--text-primary)]"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      {fdEstimate.note && (
+                        <p className="text-xs text-[var(--text-muted)]">{fdEstimate.note}</p>
+                      )}
+                      <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                        <input
+                          type="checkbox"
+                          checked={fdRemember}
+                          onChange={(e) => setFdRemember(e.target.checked)}
+                          className="h-4 w-4 accent-[var(--accent-primary)]"
+                        />
+                        Save to my foods (so it&apos;s remembered next time)
+                      </label>
+                      <Button
+                        onClick={() =>
+                          logFood(
+                            {
+                              title: fdTitle,
+                              calories: Number(fdKcal) || 0,
+                              protein_g: Number(fdP) || 0,
+                              carbs_g: Number(fdC) || 0,
+                              fat_g: Number(fdF) || 0,
+                            },
+                            fdRemember,
+                            "ai"
+                          )
+                        }
+                        disabled={pending || fdTitle.trim().length < 1}
+                        size="lg"
+                        className="w-full"
+                      >
+                        {pending ? "Adding…" : "Add to " + meal}
+                      </Button>
+                    </div>
+                  )}
+
+                  {/* Saved foods (personal library) */}
+                  {fdFoods.length > 0 ? (
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-[var(--text-muted)]">
+                        {fdQuery.trim() ? "Your matching foods" : "Your foods"}
+                      </p>
+                      {fdFoods.map((f) => (
+                        <button
+                          key={f.id}
+                          onClick={() =>
+                            logFood(
+                              {
+                                title: f.name,
+                                calories: f.calories,
+                                protein_g: f.protein_g,
+                                carbs_g: f.carbs_g,
+                                fat_g: f.fat_g,
+                              },
+                              true,
+                              "manual"
+                            )
+                          }
+                          disabled={pending}
+                          className="flex w-full items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-secondary)] p-3 text-left hover:border-[var(--border-active)]"
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-medium">{f.name}</span>
+                            <span className="block text-xs text-[var(--text-muted)]">
+                              {f.calories} kcal · {f.protein_g}g P · {f.carbs_g}g C · {f.fat_g}g F
+                            </span>
+                          </span>
+                          <Plus className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    fdSearched &&
+                    !fdEstimate && (
+                      <p className="p-4 text-center text-sm text-[var(--text-muted)]">
+                        {fdQuery.trim()
+                          ? "No saved food matches — try an AI estimate."
+                          : "No saved foods yet. Foods you log here are remembered for one-tap re-adding."}
+                      </p>
+                    )
+                  )}
+                </div>
+              </div>
+            ) : tab === "recipes" ? (
               <>
                 <div className="space-y-2 border-b border-[var(--border-subtle)] p-3">
                   <div className="relative">

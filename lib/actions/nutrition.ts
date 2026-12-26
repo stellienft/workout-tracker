@@ -617,3 +617,181 @@ export async function lookupBarcode(
     return { ok: false, error: "failed" };
   }
 }
+
+// ---------------------------------------------------------------------------
+// Personal food library + AI text estimate ("type it in and find it")
+// ---------------------------------------------------------------------------
+
+export interface MyFood {
+  id: string;
+  name: string;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+}
+
+/**
+ * Search the member's personal food library — the foods they've saved or
+ * corrected. An empty query returns their most-used foods, so the search tab
+ * opens with something useful.
+ */
+export async function searchMyFoods(
+  query: string
+): Promise<{ ok: true; foods: MyFood[] } | { ok: false; error: string }> {
+  const { supabase, user } = await auth();
+  if (!user) return { ok: false as const, error: "Not authenticated" };
+  const q = (query || "").trim();
+  let builder = supabase
+    .from("user_foods")
+    .select("id, name, calories, protein_g, carbs_g, fat_g")
+    .eq("user_id", user.id)
+    .order("use_count", { ascending: false })
+    .limit(10);
+  if (q.length > 0) builder = builder.ilike("name", `%${q}%`);
+  const { data, error } = await builder;
+  if (error) return { ok: false as const, error: error.message };
+  return { ok: true as const, foods: (data ?? []) as MyFood[] };
+}
+
+const userFoodSchema = z.object({
+  name: z.string().min(1).max(120),
+  calories: z.coerce.number().int().min(0).max(5000),
+  protein_g: z.coerce.number().int().min(0).max(400),
+  carbs_g: z.coerce.number().int().min(0).max(600),
+  fat_g: z.coerce.number().int().min(0).max(300),
+  source: z.enum(["manual", "ai", "photo"]).default("manual"),
+});
+
+/**
+ * Remember a food in the member's personal library. New names are added; an
+ * existing one (matched case-insensitively by name) has its macros updated and
+ * its use-count bumped — so correcting a food "teaches" it for next time.
+ */
+export async function saveUserFood(input: z.input<typeof userFoodSchema>) {
+  const { supabase, user } = await auth();
+  if (!user) return { ok: false as const, error: "Not authenticated" };
+  const parsed = userFoodSchema.safeParse(input);
+  if (!parsed.success)
+    return { ok: false as const, error: parsed.error.issues[0]?.message ?? "Invalid" };
+  const d = parsed.data;
+  const key = d.name.trim().toLowerCase();
+
+  const { data: existing } = await supabase
+    .from("user_foods")
+    .select("id, use_count")
+    .eq("user_id", user.id)
+    .eq("name_key", key)
+    .maybeSingle();
+
+  if (existing) {
+    const { error } = await supabase
+      .from("user_foods")
+      .update({
+        calories: d.calories,
+        protein_g: d.protein_g,
+        carbs_g: d.carbs_g,
+        fat_g: d.fat_g,
+        source: d.source,
+        use_count: (existing.use_count as number) + 1,
+        last_used_at: new Date().toISOString(),
+      })
+      .eq("id", existing.id);
+    if (error) return { ok: false as const, error: error.message };
+  } else {
+    const { error } = await supabase.from("user_foods").insert({
+      user_id: user.id,
+      name: d.name,
+      calories: d.calories,
+      protein_g: d.protein_g,
+      carbs_g: d.carbs_g,
+      fat_g: d.fat_g,
+      source: d.source,
+    });
+    if (error) return { ok: false as const, error: error.message };
+  }
+  return { ok: true as const };
+}
+
+const FOOD_TEXT_SYSTEM =
+  "You are a nutrition estimation assistant. Given a short text description of a food or meal " +
+  "(with optional quantity), estimate the nutrition for the portion described. Return ONLY valid " +
+  "JSON with these fields: title (a clean food name, e.g. 'Grilled chicken breast'), calories " +
+  "(kcal, integer), protein_g, carbs_g, fat_g (grams, integers), confidence ('high'|'medium'|'low'), " +
+  "note (one short caveat about any assumption such as portion size, or null), " +
+  "notFood (true only if the text clearly isn't a food). If no quantity is given, assume one typical " +
+  "serving and say so in the note. No markdown, no explanation.";
+
+/**
+ * Estimate a food's macros from a typed description using Claude — the
+ * "type it in and find it" path when a food isn't already in the member's
+ * library. The member reviews and can edit the numbers before adding.
+ */
+export async function estimateFoodFromText(
+  description: string
+): Promise<{ ok: true; estimate: MealEstimate } | { ok: false; error: string }> {
+  const { user } = await auth();
+  if (!user) return { ok: false as const, error: "Not authenticated" };
+
+  const { getUserPlan } = await import("@/lib/entitlements");
+  const { isPro } = await getUserPlan();
+  if (!isPro) return { ok: false as const, error: "AI food estimates are a Pro feature." };
+
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) return { ok: false as const, error: "Food estimates aren't configured yet." };
+
+  const desc = (description || "").trim();
+  if (desc.length < 2) return { ok: false as const, error: "Type a food to estimate." };
+  if (desc.length > 300) return { ok: false as const, error: "That description is too long." };
+
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: "claude-haiku-4-5-20251001",
+        max_tokens: 400,
+        system: FOOD_TEXT_SYSTEM,
+        messages: [{ role: "user", content: `Estimate the nutrition for: ${desc}` }],
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!res.ok) return { ok: false as const, error: "Couldn't reach the estimator." };
+
+    const data = (await res.json()) as { content?: { type: string; text?: string }[] };
+    const text = data.content?.filter((c) => c.type === "text").map((c) => c.text).join(" ").trim();
+    if (!text) return { ok: false as const, error: "No response from the estimator." };
+
+    let parsed: Record<string, unknown>;
+    try {
+      const jm = text.match(/\{[\s\S]*\}/);
+      parsed = JSON.parse(jm ? jm[0] : text);
+    } catch {
+      return { ok: false as const, error: "Couldn't read that. Try rephrasing the food." };
+    }
+    if (parsed.notFood === true || parsed.not_food === true)
+      return { ok: false as const, error: "That doesn't look like a food." };
+
+    const clampInt = (v: unknown, max: number) => {
+      const n = Math.round(Number(v));
+      return Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : 0;
+    };
+    const conf = String(parsed.confidence ?? "medium").toLowerCase();
+    const estimate: MealEstimate = {
+      title: (String(parsed.title ?? "").trim() || desc).slice(0, 120),
+      calories: clampInt(parsed.calories, 5000),
+      protein_g: clampInt(parsed.protein_g ?? parsed.protein, 400),
+      carbs_g: clampInt(parsed.carbs_g ?? parsed.carbs, 600),
+      fat_g: clampInt(parsed.fat_g ?? parsed.fat, 300),
+      confidence: (["high", "medium", "low"].includes(conf) ? conf : "medium") as MealEstimate["confidence"],
+      note: parsed.note ? String(parsed.note).slice(0, 200) : null,
+    };
+    return { ok: true as const, estimate };
+  } catch {
+    return { ok: false as const, error: "The estimator is busy. Please try again." };
+  }
+}
