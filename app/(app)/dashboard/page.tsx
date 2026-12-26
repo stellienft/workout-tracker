@@ -254,6 +254,17 @@ export default async function DashboardPage() {
         <WeekStrip trainedDates={trainedDates} tz={stripTz} />
       </div>
 
+      {/* Calories today — kept above the program/rotation so daily tracking
+          leads the screen */}
+      {showCalories && (
+        <CaloriesTodayCard
+          consumed={caloriesToday.consumed}
+          goal={caloriesToday.goal}
+          protein={caloriesToday.protein}
+          proteinGoal={caloriesToday.proteinGoal}
+        />
+      )}
+
       {/* Hero + weekly */}
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">
@@ -322,16 +333,6 @@ export default async function DashboardPage() {
           </Link>
         )}
       </div>
-
-      {/* Calories today — quick-log card (photo / add) with goal progress */}
-      {showCalories && (
-        <CaloriesTodayCard
-          consumed={caloriesToday.consumed}
-          goal={caloriesToday.goal}
-          protein={caloriesToday.protein}
-          proteinGoal={caloriesToday.proteinGoal}
-        />
-      )}
 
       {/* Your splits — show two, link out for the rest */}
       {splits.length > 0 && (
