@@ -8,6 +8,10 @@ import { ShareAchievement } from "@/components/achievements/share-achievement";
 import { ShareWorkoutButton } from "@/components/feed/share-workout-button";
 import { VoiceNote } from "@/components/journal/voice-note";
 import { saveSessionNote } from "@/lib/actions/workout";
+import { CaloriesQuickWidget } from "@/components/nutrition/calories-quick-widget";
+import { getUserPlan } from "@/lib/entitlements";
+import { planAllows } from "@/lib/plan";
+import { todayInTz, DEFAULT_TZ } from "@/lib/timezone";
 import { Check, Trophy, PartyPopper, TrendingUp, TrendingDown, Minus, Star } from "lucide-react";
 
 export const metadata = { title: "Workout complete" };
@@ -203,6 +207,36 @@ export default async function WorkoutSummaryPage({
   }
   const celebratePB = prCount > 0;
 
+  // Quick calorie widget: today's intake vs the saved goal, in the member's
+  // local day. A natural moment to log the post-workout meal.
+  const { plan } = await getUserPlan();
+  const showCalories = planAllows(plan, "nutrition");
+  let calWidget: { consumed: number; goal: number | null } | null = null;
+  if (showCalories) {
+    const { data: prof } = await supabase
+      .from("profiles")
+      .select("timezone")
+      .eq("id", user.id)
+      .maybeSingle();
+    const calToday = todayInTz((prof?.timezone as string) || DEFAULT_TZ);
+    const [{ data: calTargets }, { data: calEntries }] = await Promise.all([
+      supabase
+        .from("nutrition_targets")
+        .select("calories")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+      supabase
+        .from("meal_entries")
+        .select("calories")
+        .eq("user_id", user.id)
+        .eq("entry_date", calToday),
+    ]);
+    calWidget = {
+      consumed: (calEntries ?? []).reduce((s, e) => s + Number(e.calories ?? 0), 0),
+      goal: calTargets?.calories != null ? Number(calTargets.calories) : null,
+    };
+  }
+
   const dateLabel = session.completed_at
     ? new Date(session.completed_at).toLocaleDateString(undefined, {
         day: "numeric",
@@ -346,6 +380,13 @@ export default async function WorkoutSummaryPage({
           You reported some discomfort today. Consider a lighter session or the
           Recovery workout next time, and log it in your check-in.
         </p>
+      )}
+
+      {/* Quick calorie log — fuel up or check your day right after training. */}
+      {calWidget && (
+        <div className="mt-6 w-full">
+          <CaloriesQuickWidget consumed={calWidget.consumed} goal={calWidget.goal} />
+        </div>
       )}
 
       {/* Voice-to-text session journal — type or dictate a note about today. */}
