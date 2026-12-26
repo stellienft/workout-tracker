@@ -70,6 +70,8 @@ const MEAL_LABELS: Record<string, string> = {
   snack: "Snacks",
 };
 
+type AddTab = "recipes" | "link" | "photo" | "custom" | "scan";
+
 function shiftDate(date: string, days: number) {
   const d = new Date(date + "T00:00:00");
   d.setDate(d.getDate() + days);
@@ -87,6 +89,7 @@ export function NutritionDashboard({
   favoriteIds,
   setupScan,
   setupProfile,
+  initialAdd,
 }: {
   date: string;
   today: string;
@@ -98,13 +101,25 @@ export function NutritionDashboard({
   favoriteIds: string[];
   setupScan: SetupScan | null;
   setupProfile: SetupProfile;
+  initialAdd?: { meal: string; tab: AddTab } | null;
 }) {
   const router = useRouter();
   const toast = useToast();
   const [pending, startTransition] = useTransition();
   const [addFor, setAddFor] = useState<string | null>(null);
+  const [addTab, setAddTab] = useState<AddTab | undefined>(undefined);
   const [editingTargets, setEditingTargets] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
+
+  // Open the add sheet straight away when deep-linked from the dashboard
+  // quick-log card (?add=photo). Runs once on mount.
+  useEffect(() => {
+    if (initialAdd) {
+      setAddTab(initialAdd.tab);
+      setAddFor(initialAdd.meal);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const totals = useMemo(() => {
     return entries.reduce(
@@ -270,9 +285,14 @@ export function NutritionDashboard({
           meal={addFor}
           recipes={recipes}
           favoriteIds={favoriteIds}
-          onClose={() => setAddFor(null)}
+          initialTab={addTab}
+          onClose={() => {
+            setAddFor(null);
+            setAddTab(undefined);
+          }}
           onDone={() => {
             setAddFor(null);
+            setAddTab(undefined);
             router.refresh();
           }}
         />
@@ -403,6 +423,7 @@ function AddModal({
   meal,
   recipes,
   favoriteIds,
+  initialTab,
   onClose,
   onDone,
 }: {
@@ -410,14 +431,13 @@ function AddModal({
   meal: string;
   recipes: Recipe[];
   favoriteIds: string[];
+  initialTab?: AddTab;
   onClose: () => void;
   onDone: () => void;
 }) {
   const toast = useToast();
   const [pending, startTransition] = useTransition();
-  const [tab, setTab] = useState<"recipes" | "link" | "photo" | "custom" | "scan">(
-    "recipes"
-  );
+  const [tab, setTab] = useState<AddTab>(initialTab ?? "recipes");
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<string | null>(null);
   const [selected, setSelected] = useState<Recipe | null>(null);
