@@ -53,6 +53,7 @@ interface VMSource {
   notes: string | null;
   is_optional?: boolean;
   superset_group: number | null;
+  target_weight_kg?: number | null;
   video: LoadedVideo | null;
   alternatives: AltOption[];
   moreAlternatives: AltOption[];
@@ -84,6 +85,11 @@ function mapToVM(ex: VMSource): WorkoutExerciseVM {
     notes: ex.notes,
     isOptional: ex.is_optional ?? false,
     supersetGroup: ex.superset_group ?? null,
+    // Trainer-prescribed starting load; when present the logger pre-fills each
+    // set with this weight and, for a fixed rep target, the rep count too.
+    targetWeightKg: ex.target_weight_kg ?? null,
+    targetReps:
+      ex.rep_min != null && ex.rep_min === ex.rep_max ? ex.rep_min : null,
     video: ex.video,
     alternatives: ex.alternatives,
     moreAlternatives: ex.moreAlternatives,
