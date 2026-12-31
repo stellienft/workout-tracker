@@ -25,6 +25,8 @@ import { formatDuration } from "@/lib/utils";
 import { todayInTz, DEFAULT_TZ } from "@/lib/timezone";
 import { getUserPlan } from "@/lib/entitlements";
 import { planAllows } from "@/lib/plan";
+import { getWrappedTeaser } from "@/lib/wrapped";
+import { WrappedCard } from "@/components/dashboard/wrapped-card";
 
 export const metadata = { title: "Dashboard" };
 
@@ -182,6 +184,17 @@ export default async function DashboardPage() {
   const quote = quoteForDate();
   const cachedRecap = await getCachedRecap();
 
+  // Ares Wrapped — surface the year-in-review card when the member has trained
+  // enough to have a story. Prefer the current year; early in a new year, fall
+  // back to last year's recap (the classic end-of-year Wrapped moment).
+  const nowYear = new Date().getUTCFullYear();
+  const nowMonth = new Date().getUTCMonth();
+  let wrapped = await getWrappedTeaser(user.id, nowYear);
+  if (!wrapped.available && nowMonth <= 1) {
+    const lastYear = await getWrappedTeaser(user.id, nowYear - 1);
+    if (lastYear.available) wrapped = lastYear;
+  }
+
   return (
     <PageShell>
       {/* Welcome */}
@@ -247,6 +260,11 @@ export default async function DashboardPage() {
           kicker="Resume workout"
           detail="You have a workout in progress — pick up where you left off."
         />
+      )}
+
+      {/* Ares Wrapped — year-in-review takeover, surfaced when there's a story */}
+      {wrapped.available && (
+        <WrappedCard year={wrapped.year} workouts={wrapped.workouts} />
       )}
 
       {/* Weekly attendance — track the days you train, above your program */}
