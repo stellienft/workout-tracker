@@ -132,6 +132,8 @@ export interface WorkoutTemplateExercise {
   notes: string | null;
   is_optional: boolean;
   superset_group: number | null;
+  /** Optional starting load (kg) the trainer prescribes; pre-fills each set. */
+  target_weight_kg: number | null;
   exercise?: Exercise;
 }
 

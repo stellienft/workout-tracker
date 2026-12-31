@@ -80,6 +80,10 @@ export interface WorkoutExerciseVM {
   notes: string | null;
   isOptional: boolean;
   supersetGroup: number | null;
+  /** Trainer-prescribed starting load (kg); pre-fills each set when set. */
+  targetWeightKg: number | null;
+  /** Fixed rep target; pre-fills each set's reps alongside a target weight. */
+  targetReps: number | null;
   video: LoadedVideo | null;
   alternatives: AltOption[];
   moreAlternatives: AltOption[];
@@ -246,10 +250,17 @@ export function WorkoutMode({
         const log = initialLogs.find(
           (l) => l.exerciseId === ex.exerciseId && l.setNumber === i + 1
         );
+        // A trainer-prescribed starting load pre-fills every set (weight, and
+        // reps when there's a fixed target) so the member can just tick them
+        // off. Only applies to fresh sets — a logged value always wins.
+        const prefillWeight =
+          ex.targetWeightKg != null ? fmtNum(ex.targetWeightKg) : "";
+        const prefillReps = ex.targetReps != null ? String(ex.targetReps) : "";
         return {
           n: i + 1,
-          weight: log?.weightKg != null ? String(log.weightKg) : "",
-          reps: log?.reps != null ? String(log.reps) : "",
+          weight:
+            log?.weightKg != null ? String(log.weightKg) : prefillWeight,
+          reps: log?.reps != null ? String(log.reps) : prefillReps,
           seconds: log?.durationSeconds != null ? String(log.durationSeconds) : "",
           rpe: log?.rpe != null ? String(log.rpe) : "",
           pain: log?.painLevel != null ? String(log.painLevel) : "",
@@ -567,6 +578,8 @@ export function WorkoutMode({
       notes: null,
       isOptional: false,
       supersetGroup: null,
+      targetWeightKg: null,
+      targetReps: null,
       video: null,
       alternatives: [],
       moreAlternatives: [],

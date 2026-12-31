@@ -245,6 +245,7 @@ export interface SnapshotSlot {
   notes: string | null;
   is_optional: boolean;
   superset_group: number | null;
+  target_weight_kg?: number | null;
 }
 
 export interface LoadedSnapshotExercise extends Enrichment {
@@ -258,6 +259,7 @@ export interface LoadedSnapshotExercise extends Enrichment {
   notes: string | null;
   is_optional: boolean;
   superset_group: number | null;
+  target_weight_kg: number | null;
   exercise: Exercise;
 }
 
@@ -300,6 +302,7 @@ export async function loadWorkoutFromSnapshot(
       notes: s.notes,
       is_optional: s.is_optional,
       superset_group: s.superset_group,
+      target_weight_kg: s.target_weight_kg ?? null,
       exercise,
       ...(enrichment.get(s.exercise_id) ?? empty),
     });

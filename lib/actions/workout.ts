@@ -77,7 +77,7 @@ export async function startWorkout(input: {
   const { data: teRows } = await supabase
     .from("workout_template_exercises")
     .select(
-      "id, exercise_id, position, sets, rep_min, rep_max, rep_target, rest_seconds, notes, is_optional, superset_group"
+      "id, exercise_id, position, sets, rep_min, rep_max, rep_target, rest_seconds, notes, is_optional, superset_group, target_weight_kg"
     )
     .eq("workout_template_id", template.id)
     .order("position");
@@ -96,6 +96,7 @@ export async function startWorkout(input: {
       notes: r.notes,
       is_optional: r.is_optional,
       superset_group: r.superset_group,
+      target_weight_kg: r.target_weight_kg,
     })),
   };
 
